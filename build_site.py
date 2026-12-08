@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Utilitários do workflow.
+
+  discover <repo_do_jogo> [--only id1,id2] --out ids.json
+      Lista os gameMap do Dumont (id + nome) lendo Resources/Prototypes.
+
+  build <pasta_MapImages> <ids.json> <site_dir>
+      Copia o maior PNG de cada mapa para <site_dir>/maps/<id>.png
+      e escreve <site_dir>/maps.json (id, name, file, w, h).
+"""
+import argparse, json, re, shutil, struct, sys
+from pathlib import Path
+
+# Mapas que não fazem sentido no viewer (ajuste se quiser).
+EXCLUDE = re.compile(r"^(dev|empty)$|test|debug", re.I)
+
+
+def discover(game, only, out):
+    found = {}
+    for f in Path(game, "Resources", "Prototypes").rglob("*.yml"):
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        if "type: gameMap" not in text:
+            continue
+        for block in re.split(r"(?m)^- type: gameMap\s*$", text)[1:]:
+            block = re.split(r"(?m)^- type:", block)[0]
+            mid = re.search(r"(?m)^\s+id:\s*(\S+)", block)
+            if not mid:
+                continue
+            mid = mid.group(1)
+            name = re.search(r"(?m)^\s+mapName:\s*(.+?)\s*$", block)
+            name = name.group(1).strip("'\"") if name else mid
+            if name.startswith("map-name-"):
+                name = mid
+            found[mid] = name
+
+    if only:
+        ids = [i.strip() for i in only.split(",") if i.strip()]
+        result = [{"id": i, "name": found.get(i, i)} for i in ids]
+    else:
+        result = [{"id": i, "name": n} for i, n in sorted(found.items()) if not EXCLUDE.search(i)]
+
+    Path(out).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{len(result)} mapas: " + ", ".join(m["id"] for m in result))
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        head = f.read(24)
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("não é PNG")
+    return struct.unpack(">II", head[16:24])
+
+
+def build(images, ids_json, site):
+    images, site = Path(images), Path(site)
+    (site / "maps").mkdir(parents=True, exist_ok=True)
+    pngs = list(images.rglob("*.png"))
+    out = []
+    for m in json.loads(Path(ids_json).read_text(encoding="utf-8")):
+        key = m["id"].lower()
+        cands = [p for p in pngs if key in str(p.relative_to(images)).lower()]
+        if not cands:
+            print(f"aviso: nenhuma imagem para {m['id']}", file=sys.stderr)
+            continue
+        best = max(cands, key=lambda p: p.stat().st_size)  # a grade da estação, não um shuttle
+        dest = site / "maps" / f"{m['id']}.png"
+        shutil.copyfile(best, dest)
+        w, h = png_size(dest)
+        out.append({"id": m["id"], "name": m["name"], "file": f"maps/{m['id']}.png", "w": w, "h": h})
+    out.sort(key=lambda m: m["name"].lower())
+    (site / "maps.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{len(out)} mapas publicados")
+    if not out:
+        sys.exit("nenhum mapa foi renderizado")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("discover"); d.add_argument("game"); d.add_argument("--only", default=""); d.add_argument("--out", required=True)
+    b = sub.add_parser("build"); b.add_argument("images"); b.add_argument("ids"); b.add_argument("site")
+    a = ap.parse_args()
+    if a.cmd == "discover":
+        discover(a.game, a.only, a.out)
+    else:
+        build(a.images, a.ids, a.site)
