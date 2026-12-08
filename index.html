@@ -19,6 +19,7 @@
   #list button { display:block; width:100%; text-align:left; background:none; border:0; color:var(--fg);
     padding:8px 10px; border-radius:6px; cursor:pointer; font:inherit; }
   #list button:hover { background:#242832; }
+  #list h2 { margin:10px 10px 4px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
   #list button.on { background:var(--accent); color:#fff; }
   #hint { padding:10px 16px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; }
   #stage { position:relative; flex:1; min-width:0; }
@@ -63,7 +64,7 @@ let maps = [], overlay = null, current = null;
 function show(m) {
   current = m;
   location.hash = 'map=' + encodeURIComponent(m.id);
-  for (const b of listEl.children) b.classList.toggle('on', b.dataset.id === m.id);
+  for (const b of listEl.querySelectorAll('button')) b.classList.toggle('on', b.dataset.id === m.id);
   if (overlay) map.removeLayer(overlay);
 
   const bounds = [[0, 0], [m.h, m.w]];
@@ -84,14 +85,21 @@ function show(m) {
 fetch('maps.json').then(r => r.json()).then(data => {
   maps = data;
   if (!maps.length) { statusEl.textContent = 'Nenhum mapa disponível.'; return; }
-  for (const m of maps) {
-    const b = document.createElement('button');
-    b.textContent = m.name; b.dataset.id = m.id;
-    b.onclick = () => show(m);
-    listEl.appendChild(b);
+  for (const [title, rotation] of [['Em rotação', true], ['Fora de rotação', false]]) {
+    const group = maps.filter(m => m.rotation === rotation);
+    if (!group.length) continue;
+    const h = document.createElement('h2');
+    h.textContent = title;
+    listEl.appendChild(h);
+    for (const m of group) {
+      const b = document.createElement('button');
+      b.textContent = m.name; b.dataset.id = m.id;
+      b.onclick = () => show(m);
+      listEl.appendChild(b);
+    }
   }
   const want = new URLSearchParams(location.hash.slice(1)).get('map');
-  show(maps.find(m => m.id === want) || maps[0]);
+  show(maps.find(m => m.id === want) || maps.find(m => m.rotation) || maps[0]);
 }).catch(() => { statusEl.textContent = 'Não consegui ler maps.json'; });
 
 addEventListener('keydown', e => { if (e.key === 'f' && current) map.fitBounds([[0,0],[current.h,current.w]]); });
