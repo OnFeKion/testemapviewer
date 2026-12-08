@@ -45,6 +45,15 @@ jobs:
       - name: Descobrir mapas
         run: python3 build_site.py discover game --only "${{ inputs.maps }}" --out ids.json
 
+      # O renderizador roda como teste e aborta o mapa em qualquer log de erro.
+      # Aqui os erros continuam no log, mas não interrompem a renderização.
+      - name: Não abortar em erros de log
+        working-directory: game
+        run: |
+          f=Content.IntegrationTests/PoolTestLogHandler.cs
+          sed -i 's/^\( *\)Assert\.Fail(\$"{line}.*$/\1return;/' "$f"
+          ! grep -q 'Assert\.Fail' "$f"
+
       - name: Compilar o MapRenderer
         working-directory: game
         run: |
