@@ -11,14 +11,13 @@
 import argparse, json, re, shutil, struct, sys
 from pathlib import Path
 
-# Arquivos de Resources/Maps/_Dumont. Mova o nome de uma lista para a outra
-# quando a rotação mudar.
+
 IN_ROTATION = [
     "bagel", "box", "cluster", "cog", "core", "eclipse", "farragus", "gamma",
     "marathon", "meta", "omega", "origin", "packed", "saltern", "tram2",
 ]
 OUT_OF_ROTATION = [
-    "falcon", "gaxstation", "glacier", "hyperion", "oasis", "train",
+    "falcon", "glacier", "oasis", "train",
 ]
 
 
