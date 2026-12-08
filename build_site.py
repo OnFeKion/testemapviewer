@@ -11,8 +11,15 @@
 import argparse, json, re, shutil, struct, sys
 from pathlib import Path
 
-# Mapas que não fazem sentido no viewer (ajuste se quiser).
-EXCLUDE = re.compile(r"^(dev|empty)$|test|debug", re.I)
+# Arquivos de Resources/Maps/_Dumont. Mova o nome de uma lista para a outra
+# quando a rotação mudar.
+IN_ROTATION = [
+    "bagel", "box", "cluster", "cog", "core", "eclipse", "farragus", "gamma",
+    "marathon", "meta", "omega", "origin", "packed", "saltern", "tram2",
+]
+OUT_OF_ROTATION = [
+    "falcon", "gaxstation", "glacier", "hyperion", "oasis", "train",
+]
 
 
 def discover(game, only, out):
@@ -31,13 +38,21 @@ def discover(game, only, out):
             name = name.group(1).strip("'\"") if name else mid
             if name.startswith("map-name-"):
                 name = mid
-            found[mid] = name
+            path = re.search(r"(?m)^\s+mapPath:\s*(\S+)", block)
+            if path:
+                found[path.group(1).strip("'\"")] = {"id": mid, "name": name}
+
+    result = []
+    for stem in IN_ROTATION + OUT_OF_ROTATION:
+        m = found.get(f"/Maps/_Dumont/{stem}.yml")
+        if m:
+            result.append({**m, "rotation": stem in IN_ROTATION})
+        else:
+            print(f"::warning::nenhum gameMap usa _Dumont/{stem}.yml")
 
     if only:
-        ids = [i.strip() for i in only.split(",") if i.strip()]
-        result = [{"id": i, "name": found.get(i, i)} for i in ids]
-    else:
-        result = [{"id": i, "name": n} for i, n in sorted(found.items()) if not EXCLUDE.search(i)]
+        ids = {i.strip().lower() for i in only.split(",") if i.strip()}
+        result = [m for m in result if m["id"].lower() in ids]
 
     Path(out).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"{len(result)} mapas: " + ", ".join(m["id"] for m in result))
@@ -58,7 +73,8 @@ def build(images, ids_json, site):
     out = []
     for m in json.loads(Path(ids_json).read_text(encoding="utf-8")):
         key = m["id"].lower()
-        cands = [p for p in pngs if key in str(p.relative_to(images)).lower()]
+        # pasta exata: "origin" não pode pegar "originhighpop"
+        cands = [p for p in pngs if p.parent.name.lower() == key]
         if not cands:
             print(f"aviso: nenhuma imagem para {m['id']}", file=sys.stderr)
             continue
@@ -66,7 +82,7 @@ def build(images, ids_json, site):
         dest = site / "maps" / f"{m['id']}.png"
         shutil.copyfile(best, dest)
         w, h = png_size(dest)
-        out.append({"id": m["id"], "name": m["name"], "file": f"maps/{m['id']}.png", "w": w, "h": h})
+        out.append({"id": m["id"], "name": m["name"], "rotation": m["rotation"], "file": f"maps/{m['id']}.png", "w": w, "h": h})
     out.sort(key=lambda m: m["name"].lower())
     (site / "maps.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"{len(out)} mapas publicados")
