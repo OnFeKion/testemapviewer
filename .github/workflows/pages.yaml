@@ -1,0 +1,82 @@
+name: Renderizar mapas e publicar
+
+on:
+  workflow_dispatch:
+    inputs:
+      maps:
+        description: "IDs dos mapas separados por vírgula (vazio = todos)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  GAME_REPO: Project-Dumont/Dumont-Station
+  GAME_REF: dumont
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout do viewer
+        uses: actions/checkout@v4
+
+      - name: Checkout do Dumont (com submódulos)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.GAME_REPO }}
+          ref: ${{ env.GAME_REF }}
+          path: game
+          submodules: recursive
+
+      - name: .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: game/global.json
+
+      - name: Descobrir mapas
+        run: python3 build_site.py discover game --only "${{ inputs.maps }}" --out ids.json
+
+      - name: Compilar o MapRenderer
+        working-directory: game
+        run: |
+          dotnet restore Content.MapRenderer
+          dotnet build Content.MapRenderer -c Release --no-restore
+
+      - name: Renderizar
+        working-directory: game
+        run: |
+          for id in $(jq -r '.[].id' ../ids.json); do
+            echo "::group::$id"
+            dotnet run --project Content.MapRenderer -c Release --no-build -- "$id" || echo "::warning::falhou: $id"
+            echo "::endgroup::"
+          done
+          find Resources/MapImages -name '*.png' | head -50
+
+      - name: Montar o site
+        run: |
+          mkdir site
+          cp index.html site/
+          python3 build_site.py build game/Resources/MapImages ids.json site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
